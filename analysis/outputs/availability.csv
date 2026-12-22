@@ -1,0 +1,21 @@
+garage_id,name,model,targets,shown,positive,reported_zero,false_available,false_pct_of_positive,missed_pct_of_zero,dates_with_errors,useful_withheld
+ALL,All garages,replay_free,12051,10321,10265,163,115,1.1203,70.5521,43,0
+ALL,All garages,fixed_free,12051,12051,11995,163,115,0.9587,70.5521,43,0
+aeschen,Aeschen,replay_free,1339,1339,1339,0,0,0.0,,0,0
+aeschen,Aeschen,fixed_free,1339,1339,1339,0,0,0.0,,0,0
+badbahnhof,Bad. Bahnhof,replay_free,1339,0,0,0,0,,,0,0
+badbahnhof,Bad. Bahnhof,fixed_free,1339,1339,1339,0,0,0.0,,0,0
+bahnhofsued,Bahnhof Süd,replay_free,1339,948,948,6,6,0.6329,100.0,1,0
+bahnhofsued,Bahnhof Süd,fixed_free,1339,1339,1339,6,6,0.4481,100.0,1,0
+city,City,replay_free,1339,1339,1339,0,0,0.0,,0,0
+city,City,fixed_free,1339,1339,1339,0,0,0.0,,0,0
+elisabethen,Elisabethen,replay_free,1339,1339,1339,0,0,0.0,,0,0
+elisabethen,Elisabethen,fixed_free,1339,1339,1339,0,0,0.0,,0,0
+europe,Europe,replay_free,1339,1339,1339,0,0,0.0,,0,0
+europe,Europe,fixed_free,1339,1339,1339,0,0,0.0,,0,0
+kunstmuseum,Kunstmuseum,replay_free,1339,1339,1339,0,0,0.0,,0,0
+kunstmuseum,Kunstmuseum,fixed_free,1339,1339,1339,0,0,0.0,,0,0
+steinen,Steinen,replay_free,1339,1339,1339,12,12,0.8962,100.0,6,0
+steinen,Steinen,fixed_free,1339,1339,1339,12,12,0.8962,100.0,6,0
+storchen,Storchen,replay_free,1339,1339,1283,145,97,7.5604,66.8966,39,0
+storchen,Storchen,fixed_free,1339,1339,1283,145,97,7.5604,66.8966,39,0

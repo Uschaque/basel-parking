@@ -5,6 +5,24 @@ const core = require('../app.js');
 const DAY = 86400000;
 const now = Date.parse('2032-09-25T12:00:00Z');
 
+test('Server clock corrects drift in either direction without extending freshness', () => {
+  const stamp = new Date(now).toUTCString();
+  for (const drift of [-180000, 180000, 1200000]) {
+    const client = now + drift;
+    const corrected = client + core.clockOffset(stamp, null, client, client);
+    assert.equal(corrected, now);
+    const fresh = {status: 'offen', free: 8, total: 10, published: stamp};
+    assert.equal(core.liveValue(fresh, corrected, C.max_live_age_ms).free, 8);
+    assert.equal(core.liveValue(fresh, corrected + 900001, C.max_live_age_ms).free, undefined);
+  }
+  assert.equal(core.clockOffset(stamp, '10', now, now), 10000);
+  assert.equal(core.clockOffset(stamp, '300', now, now), null);
+  assert.equal(core.clockOffset(stamp, null, now, now + 6000), null);
+  assert.equal(core.clockOffset(null, null, now, now), null);
+  assert.equal(core.clockOffset('bad', null, now, now), null);
+  assert.equal(core.clockOffset(stamp, null, now + 2 * DAY, now + 2 * DAY), null);
+});
+
 test('Calendar works in 2032 and uses Basel midnight, leap years and DST', () => {
   assert.equal(core.localParts(Date.parse('2032-09-25T22:01:00Z')).date, '2032-09-26');
   assert.equal(core.addDays('2032-02-28', 1), '2032-02-29');
@@ -23,6 +41,21 @@ test('History query uses the actual rolling year and local weekday/hour', () => 
   assert.equal(url.searchParams.get('timezone'), 'Europe/Zurich');
 });
 const live = {status: 'offen', free: 30, total: 100, published: new Date(now - 60000).toISOString()};
+test('A full garage stays at zero until the 15-minute cutoff', () => {
+  const full = {...live, free: 0, published: new Date(now - C.max_live_age_ms).toISOString()};
+  assert.equal(core.liveValue(full, now, C.max_live_age_ms).free, 0);
+  assert.equal(core.liveValue(full, now + 1, C.max_live_age_ms).free, undefined);
+  assert.equal(core.liveValue({...full, free: null}, now, C.max_live_age_ms).free, undefined);
+});
+
+test('Invalid and future timestamps are distinct from stale reports', () => {
+  for (const published of ['invalid', new Date(now + 60001).toISOString()]) {
+    const value = core.liveValue({...live, published}, now, C.max_live_age_ms);
+    assert.equal(value.reason, 'Relevé incohérent');
+    assert.equal(value.free, undefined);
+  }
+});
+
 test('Live counts reject stale, future, closed and impossible observations', () => {
   assert.equal(core.liveValue(live, now, C.max_live_age_ms).free, 30);
   for (const patch of [{free: 101}, {free: null}, {total: 0}, {status: 'geschlossen'}, {published: '2026-09-25T12:00:00Z'}, {published: new Date(now + DAY).toISOString()}]) {
@@ -85,7 +118,12 @@ test('Missing total keeps a valid live free count but no percentage', () => {
 });
 test('Open status stays separate from missing or inconsistent counts', () => {
   const x=core.liveValue({...live, free:null},now,C.max_live_age_ms);
-  assert.equal(x.open,true);assert.equal(x.free,undefined);
+  assert.equal(x.open, true);
+  assert.equal(x.free, undefined);
+  for (const free of [null, undefined, ' ', '']) {
+    assert.equal(core.liveValue({...live, free}, now, C.max_live_age_ms).reason, 'reasonMissingCount');
+  }
+  assert.equal(core.liveValue({...live, free: -1}, now, C.max_live_age_ms).reason, 'Relevé incohérent');
   assert.equal(core.liveValue({...live,status:'geschlossen',total:null},now,C.max_live_age_ms).closed,true);
 });
 test('Anfos special opening dates require confirmation instead of false closure', () => {

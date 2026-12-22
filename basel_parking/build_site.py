@@ -6,6 +6,7 @@ import html
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
@@ -96,7 +97,9 @@ def build_site():
     study = ROOT.parent/'analysis'/'report.html'
     urls=['/','/privacy.html']
     if study.exists():
-        shutil.copyfile(study, OUT/'data-study.html')
+        sys.path.insert(0, str(ROOT.parent))
+        from analysis.publish import publish_study
+        publish_study(study, OUT)
         urls.append('/data-study.html')
     if has_legal:
         title='Legal / Impressum / Mentions légales | Basel Parking'
@@ -108,7 +111,7 @@ def build_site():
     (OUT/'robots.txt').write_text('User-agent: *\nAllow: /\nSitemap: '+origin+'/sitemap.xml\n', encoding='utf-8')
     (OUT/'sitemap.xml').write_text('<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'+''.join('<url><loc>'+origin+url+'</loc></url>' for url in urls)+'</urlset>\n', encoding='utf-8')
     config_hash=base64.b64encode(hashlib.sha256(config_json.encode()).digest()).decode()
-    csp=f"default-src 'none'; script-src 'self' 'sha256-{config_hash}'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src https://data.bs.ch; manifest-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests"
+    csp=f"default-src 'none'; script-src 'self' 'sha256-{config_hash}'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://data.bs.ch; manifest-src 'self'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; upgrade-insecure-requests"
     headers={'Content-Security-Policy':csp,'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=()','Strict-Transport-Security':'max-age=31536000; includeSubDomains','Cache-Control':'public, max-age=0, must-revalidate'}
     (OUT/'_headers').write_text('/*\n'+''.join('  '+k+': '+v+'\n' for k,v in headers.items()), encoding='utf-8')
     (ROOT/'tests/headers.json').write_text(json.dumps(headers,indent=2), encoding='utf-8')

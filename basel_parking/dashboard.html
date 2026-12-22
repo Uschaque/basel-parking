@@ -129,6 +129,7 @@ window.ParkingMessages = {
     "lastReport": "Source updated {time}",
     "latestHistory": "{n} matching readings · latest {date}",
     "reasonNoReading": "No live reading",
+    "reasonMissingCount": "No space count reported",
     "reasonStale": "Live reading too old",
     "reasonClosed": "Closed according to the official live status",
     "reasonUnknownStatus": "Live status not confirmed",
@@ -255,6 +256,7 @@ window.ParkingMessages = {
     "lastReport": "Meldung von {time}",
     "latestHistory": "{n} vergleichbare Messungen · zuletzt {date}",
     "reasonNoReading": "Keine aktuelle Meldung",
+    "reasonMissingCount": "Keine Angabe zu freien Plätzen",
     "reasonStale": "Aktuelle Meldung zu alt",
     "reasonClosed": "Laut offizieller Meldung geschlossen",
     "reasonUnknownStatus": "Aktueller Status nicht bestätigt",
@@ -381,6 +383,7 @@ window.ParkingMessages = {
     "lastReport": "Relevé de {time}",
     "latestHistory": "{n} relevés comparables · dernier le {date}",
     "reasonNoReading": "Aucun relevé actuel",
+    "reasonMissingCount": "Nombre de places non communiqué",
     "reasonStale": "Relevé actuel trop ancien",
     "reasonClosed": "Fermé selon le statut officiel",
     "reasonUnknownStatus": "Statut actuel non confirmé",
@@ -471,9 +474,13 @@ window.ParkingMessages = {
   function liveValue(x, now, maxAge) {
     if (!x) return {reason: 'Relevé indisponible'};
     const age = now - Date.parse(x.published);
-    if (!Number.isFinite(age) || age < -60000 || age > maxAge) return {reason: 'Relevé trop ancien'};
+    if (!Number.isFinite(age) || age < -60000) return {reason: 'Relevé incohérent'};
+    if (age > maxAge) return {reason: 'Relevé trop ancien'};
     const status = String(x.status).toLowerCase();
     if (status !== 'offen') return {reason: status === 'geschlossen' ? 'Fermé actuellement' : 'Statut non confirmé', closed: status === 'geschlossen'};
+    if (x.free == null || (typeof x.free === 'string' && !x.free.trim())) {
+      return {reason: 'reasonMissingCount', open: true};
+    }
     const free = number(x.free), total = number(x.total);
     const missingTotal = x.total === null || x.total === undefined || x.total === '';
     if (!Number.isInteger(free) || free < 0 || !missingTotal && !validCounts(x)) return {reason: 'Relevé incohérent', open: true};
@@ -566,11 +573,46 @@ window.ParkingMessages = {
     }
     return {state: 'unknown', hours: null};
   }
-  const core = {localParts, addDays, weekday, median, validCounts, liveValue, historyURL, profilesFromRows, distance, isBaselHoliday, isSpecialDate, openingAt};
+  // Date has one-second precision. Ignore slow replies and old cached responses.
+  function clockOffset(date, age, sent, received) {
+    const server = Date.parse(date);
+    const seconds = Number(age ?? 0);
+    if (!Number.isFinite(server) || !Number.isInteger(seconds) || seconds < 0 || seconds > 60) return null;
+    if (received < sent || received - sent > 5000) return null;
+    const offset = server + seconds * 1000 - (sent + received) / 2;
+    return Math.abs(offset) <= DAY ? offset : null;
+  }
+  const core = {clockOffset, localParts, addDays, weekday, median, validCounts, liveValue, historyURL, profilesFromRows, distance, isBaselHoliday, isSpecialDate, openingAt};
   if (typeof module !== 'undefined' && module.exports) module.exports = core;
   root.ParkingCore = core;
   if (typeof document === 'undefined') return;
 
+  let offset = 0, lastClockCheck = -Infinity;
+  const siteNow = () => Date.now() + offset;
+
+  async function checkClock() {
+    if (!['https:', 'http:'].includes(location.protocol)) return;
+    const sent = Date.now();
+    if (sent >= lastClockCheck && sent - lastClockCheck < 15 * 60000) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    try {
+      const response = await fetch('/index.html', {
+        method: 'HEAD', cache: 'no-store', credentials: 'omit', redirect: 'error',
+        referrerPolicy: 'no-referrer', signal: controller.signal
+      });
+      if (!response.ok) return;
+      const delta = clockOffset(response.headers.get('Date'), response.headers.get('Age'), sent, Date.now());
+      if (delta !== null) {
+        offset = delta;
+        lastClockCheck = sent;
+      }
+    } catch {
+      // A time check must never prevent live readings from loading.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
   const C = JSON.parse(document.querySelector('#config').textContent);
   const $ = id => document.getElementById(id);
   const escape = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -610,7 +652,7 @@ window.ParkingMessages = {
     }
   }
 
-  function syncCalendar(now = Date.now(), relabel = false) {
+  function syncCalendar(now = siteNow(), relabel = false) {
     const current = localParts(now, C.timezone), before = $('day').value, beforeHour = $('hour').value;
     let changed = false;
     if (state.calendar !== current.date || relabel) {
@@ -650,13 +692,13 @@ window.ParkingMessages = {
   async function loadHistory(force = false) {
     const s = selection(), token = ++state.request;
     if (s.now) { state.historyBusy = false; state.activeHistory = null; state.historyError = ''; render(); return; }
-    const key = cacheKey(s), now = Date.now(), cached = state.history.get(key) || storageRead(key);
+    const key = cacheKey(s), now = siteNow(), cached = state.history.get(key) || storageRead(key);
     if (!force && recentCache(cached, now)) { state.historyBusy = false; state.activeHistory = cached; state.historyError = ''; render(); return; }
     state.historyBusy = true; state.historyError = ''; state.activeHistory = null; render();
     try {
       const rows = await fetchJSON(historyURL(C, s.day, s.hour, now), 30000);
       if (!Array.isArray(rows)) throw Error('Format historique inattendu');
-      const value = {key, fetchedAt: Date.now(), rows};
+      const value = {key, fetchedAt: siteNow(), rows};
       state.history.set(key, value); storageWrite(value);
       if (token === state.request) state.activeHistory = value;
     } catch (e) { if (token === state.request) state.historyError = 'historyError'; }
@@ -664,23 +706,27 @@ window.ParkingMessages = {
   }
   async function loadLive() {
     if (state.liveBusy) return;
-    state.liveBusy = true; state.liveAttempt = Date.now(); $('refresh').disabled = true;
+    state.liveBusy = true; state.liveAttempt = siteNow(); $('refresh').disabled = true;
     try {
       // Export is unpaginated: newly published garages are discovered automatically.
-      const rows = await fetchJSON(`${C.api_base}/${C.live_dataset}/exports/json?select=id2,name,address,status,free,total,published,geo_point_2d`);
+      const [rows] = await Promise.all([fetchJSON(`${C.api_base}/${C.live_dataset}/exports/json?select=id2,name,address,status,free,total,published,geo_point_2d`), checkClock()]);
+      state.liveAttempt = siteNow();
+      if (syncCalendar()) loadHistory();
       if (!Array.isArray(rows) || !rows.length || !rows.some(x => x.id2 && x.published)) throw Error('Format actuel inattendu');
       const catalog = Object.create(null), live = Object.create(null);
       for (const row of rows) {
         if (!row.id2) continue;
         const key = String(row.id2), old = live[key];
-        if (old && Date.parse(old.published) > Date.parse(row.published)) continue;
+        // An undated duplicate must not erase a usable reading.
+        const stamp = Date.parse(row.published);
+        if (old && (!Number.isFinite(stamp) || Date.parse(old.published) > stamp)) continue;
         live[key] = row;
         const point = row.geo_point_2d || {};
         catalog[key] = {key, name: row.name || row.title || key, address: row.address || '', total: row.total,
           lat: number(point.lat), lon: number(point.lon), height: C.clearance_m[key] ?? null,
           url: `https://www.parkleitsystem-basel.ch/parkhaus/${encodeURIComponent(key)}.html`};
       }
-      state.catalog = catalog; state.live = live; state.liveFetched = Date.now(); state.liveError = '';
+      state.catalog = catalog; state.live = live; state.liveFetched = siteNow(); state.liveError = '';
     } catch (e) { state.live = {}; state.liveError = 'liveError'; }
     finally { state.liveBusy = false; $('refresh').disabled = false; render(); }
   }
@@ -692,7 +738,7 @@ window.ParkingMessages = {
   };
   let showAll = false;
   function render() {
-    const s = selection(), now = Date.now(), dest = C.destinations[$('destination').value], height = Number($('vehicle').value);
+    const s = selection(), now = siteNow(), dest = C.destinations[$('destination').value], height = Number($('vehicle').value);
     const current = localParts(now, C.timezone), entry = state.activeHistory;
     const usable = !s.now && entry?.key === cacheKey(s) && recentCache(entry, now);
     const profiles = usable ? profilesFromRows(entry.rows, state.catalog, C, s.day, s.hour, now) : {};
@@ -771,7 +817,7 @@ window.ParkingMessages = {
   }
   let lastHistoryAttempt = 0;
   function tick() {
-    const changed = syncCalendar(), now = Date.now();
+    const changed = syncCalendar(), now = siteNow();
     if (changed) loadHistory();
     render();
     if (document.hidden) return;
@@ -788,10 +834,10 @@ window.ParkingMessages = {
     if (!messages[$('language').value]) return;
     state.locale = $('language').value;
     if (consent === 'accepted') try { localStorage.setItem('basel-parking-language', state.locale); } catch {}
-    translatePage(); syncCalendar(Date.now(), true); render();
+    translatePage(); syncCalendar(siteNow(), true); render();
   });
   $('refresh').addEventListener('click', () => { syncCalendar(); loadLive(); loadHistory(true); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (Date.now() - state.liveAttempt > 15000) loadLive(); } });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); if (siteNow() - state.liveAttempt > 15000) loadLive(); } });
   root.addEventListener('pageshow', tick);
   root.addEventListener('online', () => { syncCalendar(); loadLive(); loadHistory(true); });
   function saveConsent(value) {

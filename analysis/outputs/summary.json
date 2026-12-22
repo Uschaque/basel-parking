@@ -42,12 +42,26 @@
       "model": "Ridge calendar",
       "n": 12051,
       "coverage_pct": 100.0,
-      "mae": 39.876445048432046,
+      "mae": 39.87644504843205,
       "median_ae": 20.858184321093347,
       "rmse": 65.88054677242357,
-      "wape_pct": 14.101780840184798
+      "wape_pct": 14.1017808401848
     }
   ],
+  "availability_replay": {
+    "garage_id": "ALL",
+    "name": "All garages",
+    "model": "replay_free",
+    "targets": 12051,
+    "shown": 10321,
+    "positive": 10265,
+    "reported_zero": 163,
+    "false_available": 115,
+    "false_pct_of_positive": 1.1203,
+    "missed_pct_of_zero": 70.5521,
+    "dates_with_errors": 43,
+    "useful_withheld": 0
+  },
   "paired_bootstrap": {
     "n_rows": 12051,
     "n_days": 57,

@@ -12,3 +12,4 @@ basel_parking/data/*.csv
 basel_parking/data/*.tmp
 analysis/outputs/basel_parking.sqlite
 analysis/outputs/holdout_predictions.csv
+analysis/outputs/availability_rows.csv

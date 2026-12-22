@@ -1,47 +1,59 @@
-# Basel Parking
+# Browser app
 
-## Mettre à jour le site existant
+Edit the source files here. The two standalone HTML files and the contents of `basel-parking-netlify/` are build outputs.
 
-Décompresse basel-parking-netlify.zip. Le dossier à déposer sur Netlify doit contenir index.html, assets, _headers et les autres fichiers de publication directement à sa racine.
+## Following a reading through the code
 
-Dans ton projet Netlify existant, ouvre la section des déploiements et dépose ce dossier dans la zone de déploiement manuel. Le remplacement devient public quand le déploiement réussit. Garde la même adresse de projet.
+[app.js](app.js) contains the browser code and exports the calculation functions for Node tests.
 
-Dépose tout le dossier. index.html seul ne suffit pas pour cette version publiée : les scripts, les polices, les styles et les en-têtes sont des fichiers séparés.
+1. `loadLive()` fetches dataset 100088 and keeps the most recent report for each garage. An undated duplicate cannot replace a dated reading.
+2. `liveValue()` checks the publication time, operating status and counts. An open garage can still have a missing count. If only the capacity is missing, the free count remains useful.
+3. `render()` uses the count for the card and the capacity for the occupancy bar. [i18n.js](i18n.js) supplies the labels in all three languages.
 
-Après publication, ouvre le site et vérifie le nouveau titre. Teste aussi /privacy.html, /robots.txt, /sitemap.xml et une adresse inexistante pour voir la nouvelle page 404. La réception effective des en-têtes dépend du déploiement du fichier _headers.
+The timestamp on a card comes from the operator. The time beside Refresh tells you when the browser last fetched data. Compare the two when debugging an old reading.
 
-## Modifier le code
+## Whose clock is it?
 
-app.js : dates, API, validation des relevés, horaires, estimations et affichage.
-i18n.js : textes anglais, allemands et français.
-styles.css : interface, mobile et police locale.
-config.json : données des parkings, horaires, hauteurs, adresse du site et coordonnées de publication.
-dashboard.full.template.html : structure de la page.
-pages.js : langues des pages de confidentialité et 404.
-build_site.py : génération des fichiers Netlify, des icônes et du HTML autonome.
+At startup and roughly every 15 minutes, the browser checks the HTTP Date of the site's own index page. It accounts for the Age header and half the request time. If the check fails, the last offset stays in use, or zero on a first visit. The next live refresh retries. The standalone file has no server clock.
 
-Installer Python 3 avec Pillow, puis lancer :
+The app ignores an offset greater than a day, a response cached longer than a minute or a request that takes over five seconds. The request itself times out after three seconds. The provider's timestamp still determines when a reading expires.
+
+## Future arrivals
+
+For Saturday at 11, `historyURL()` requests Saturday observations for that hour over the preceding 182 days. `profilesFromRows()` keeps one reading per local date. This matters when the clocks go back and an hour occurs twice.
+
+A garage needs at least 12 readings with a matching capacity. The newest comparable reading must be at most 14 days old. More than 1% invalid counts suppress the estimate for that time slot. The expandable range shows the middle half of past counts.
+
+[config.json](config.json) contains the thresholds, height limits and opening hours. Check the operator's listing before changing a schedule. The site can't pick up last-minute changes from that file.
+
+## Build and test
+
+Run these commands from the repository root.
 
 ```sh
-python3 -m pip install Pillow
-python3 build_site.py
+python -m pip install -r requirements.txt
+python basel_parking/build_site.py
+npm test
 ```
 
-Le dossier basel-parking-netlify est créé à côté du dossier source. dashboard.html et basel-parking-v4.html sont des copies autonomes qui intègrent le code et les polices. Elles nécessitent Internet pour les relevés. Pour Netlify, utilise le dossier complet afin de conserver les pages annexes et les en-têtes de sécurité.
-
-Pour ajouter tes mentions légales, remplis publisher.name, publisher.email et publisher.address dans config.json avec les coordonnées que tu acceptes de publier, puis relance la construction. Ces champs sont publics. La construction ajoute alors legal.html et son lien. Il faut vérifier le contenu légal selon ta situation ; aucune conformité juridique n'est présumée.
-
-## Tests
-
-Node.js et Playwright sont nécessaires uniquement pour les tests, pas pour le site publié.
+For the browser tests, install Playwright and Chromium.
 
 ```sh
-npm install --save-dev playwright
+npm ci
 npx playwright install chromium
-node --test tests/core.test.js
-node tests/browser.v4.test.cjs
+node basel_parking/tests/browser.v4.test.cjs
 ```
 
-Le test navigateur démarre son serveur local, applique les en-têtes de sécurité et effectue ensuite les appels aux vraies API. BASEL_SKIP_LIVE=1 permet de n'exécuter que les cas simulés. BASEL_CHROMIUM_PATH permet de désigner un exécutable Chromium déjà installé.
+The test starts a local server. It first simulates readings and a network outage, then contacts the public API. To run only the simulated cases, set `BASEL_SKIP_LIVE=1` in your shell. Screenshots go to `basel_parking/tests/artifacts-v4/`.
 
-Le détail des résultats et des limites est dans RELEASE-V4.md. Les analyses et résultats plus anciens ne prouvent pas la précision de cette version.
+## Automated checks
+
+[GitHub Actions](../.github/workflows/checks.yml) tests the committed site, rebuilds it and checks for changes in the deployed HTML, scripts, styles and headers. The browser test uses a clock three minutes behind the server. It also checks a failed clock request and loads the study under the same policy as the home page.
+
+CI runs with simulated feeds. For the live check, run `npm run test:browser` without `BASEL_SKIP_LIVE`. Only the time probe uses the public host's response headers because a local test server shares the computer's clock. Chromium loads the candidate site locally and reads actual parking data from Basel-Stadt.
+
+## Deploy
+
+Publish the whole [Netlify directory](../basel-parking-netlify/) so the browser receives the fonts, scripts, translated pages and headers. The local Python server ignores `_headers`. Check the deployed responses separately.
+
+[build.py](build.py) belongs to the earlier data analysis. Use [build_site.py](build_site.py) for changes to the site.

@@ -1,0 +1,11 @@
+{
+  "name": "basel-parking",
+  "private": true,
+  "scripts": {
+    "test": "node --test basel_parking/tests/core.test.js basel_parking/tests/site.test.cjs",
+    "test:browser": "node basel_parking/tests/browser.v4.test.cjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

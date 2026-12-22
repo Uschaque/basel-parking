@@ -1,0 +1,42 @@
+name: Check Basel Parking
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Install test dependencies
+        run: |
+          python -m pip install -r requirements.txt
+          npm ci --ignore-scripts
+          npx playwright install --with-deps chromium
+      - name: Check committed site and run unit tests
+        run: |
+          python -m unittest discover -s analysis/tests -v
+          node --test basel_parking/tests/core.test.js
+          node --test basel_parking/tests/site.test.cjs
+      - name: Rebuild and check the output
+        run: |
+          python basel_parking/build_site.py
+          node --test basel_parking/tests/site.test.cjs
+          git diff --exit-code -- basel-parking-netlify/_headers basel-parking-netlify/assets/*.js basel-parking-netlify/assets/*.css basel-parking-netlify/*.html basel_parking/tests/headers.json
+      - name: Check rendering, storage and clock correction
+        env:
+          BASEL_SKIP_LIVE: '1'
+        run: node basel_parking/tests/browser.v4.test.cjs
